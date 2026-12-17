@@ -15,6 +15,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
+#include "Socket.h"
 
 class CMundoCliente  
 {
@@ -39,8 +40,7 @@ public:
 	int puntos2;
 	
 	DatosMemCompartida* pdatos;
-	int fd_servidor;
-	int fd_comandos;
+	Socket s_comunicacion;
 };
 
 #endif // !defined(AFX_MUNDOCLIENTE_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

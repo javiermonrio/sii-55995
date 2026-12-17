@@ -12,7 +12,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
-#include<sys/stat.h>
+#include <sys/stat.h>
+#include <signal.h>
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -27,10 +28,9 @@ CMundoServidor::~CMundoServidor()
 {
 //Cierre de la tubería FIFO:
 close (fd_fifo);
-close (fd_cliente);
-close (fd_comandos);
-unlink ("/tmp/fifo_servidor_cliente");
-
+for (int i = 0; i < conexiones.size(); i++)
+	conexiones[i].Close();
+servidor.Close();
 }
 
 void CMundoServidor::InitGL()
@@ -188,32 +188,81 @@ void CMundoServidor::OnTimer(int value)
         jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
         jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
         puntos1, puntos2);
-	write(fd_cliente, cad, sizeof(cad));
+	for (int i=0;i<conexiones.size();i++)
+	conexiones[i].Send(cad, sizeof(cad));
 
 }
+
+struct ParamHilo
+{
+	CMundoServidor* mundo;
+	int indice;
+};
 
 void* hilo_comandos(void* d)
 {
-	CMundoServidor* p = (CMundoServidor*) d;
-	p->RecibeComandosJugador();
+	ParamHilo* p=(ParamHilo*) d;
+	p->mundo->RecibeComandosJugador(p->indice);
+	delete p;
 	return NULL;
 }
 
-void CMundoServidor::RecibeComandosJugador()
+void* hilo_conexiones(void* d)
 {
-	while (1) {
+	CMundoServidor* p = (CMundoServidor*) d;
+	p->GestionaConexiones();
+	return NULL;
+}
+
+void CMundoServidor::GestionaConexiones()
+{
+	while(1){
+		Socket s=servidor.Accept();
+
+		char nombre[100];
+		s.Receive(nombre, sizeof(nombre));
+
+		conexiones.push_back(s);
+		nombres.push_back(nombre);
+		int indice=conexiones.size()-1;
+
+		if (indice==0) printf("Cliente%d conectado: %s (controla la raqueta 1)\n", indice, nombre);
+		if (indice==1) printf("Cliente%d conectado: %s (controla la raqueta 2)\n", indice, nombre);
+		else printf("Cliente%d conectado: %s (espectador)\n", indice, nombre);
+
+		ParamHilo* param=new ParamHilo;
+		param->mundo=this;
+		param->indice=indice;
+		pthread_t th;
+		pthread_create(&th, NULL, hilo_comandos, param);
+		pthread_detach(th);
+	}
+}
+
+void CMundoServidor::RecibeComandosJugador(int indice)
+{
+	while(1){
 		usleep(10);
 		char cad[100];
-		int n = read(fd_comandos, cad, sizeof(cad));
-		if (n <= 0)            // el cliente se ha cerrado
+		int n=conexiones[indice].Receive(cad, sizeof(cad));
+		if(n<=0){
+			printf("Cliente %d (%s) desconectado\n", indice, nombres[indice].c_str());
 			return;
+		}
 		unsigned char key;
 		sscanf(cad, "%c", &key);
-		if (key == 's') jugador1.velocidad.y = -4;
-		if (key == 'w') jugador1.velocidad.y = 4;
-		if (key == 'l') jugador2.velocidad.y = -4;
-		if (key == 'o') jugador2.velocidad.y = 4;
+
+		if (indice==0){
+			if (key == 'w')jugador1.velocidad.y=4;
+			if (key == 's')jugador1.velocidad.y=-4;
+		}
+
+		else if (indice==1){
+			if (key == 'o')jugador2.velocidad.y=4;
+			if (key == 'l')jugador2.velocidad.y=-4;
+		}
 	}
+
 }
 
 void CMundoServidor::OnKeyboardDown(unsigned char key, int x, int y)
@@ -267,17 +316,12 @@ if (fd_fifo<0){
   perror("No puede abrirse el FIFO en el TENIS (el que escribe)");
   }
 
-//inicialización de la tubería servidor -> cliente
-unlink("/tmp/fifo_servidor_cliente"); 
-if (mkfifo("/tmp/fifo_servidor_cliente", 0666) < 0)
-	perror("mkfifo servidor-cliente");
-fd_cliente = open("/tmp/fifo_servidor_cliente", O_WRONLY);
-if (fd_cliente < 0)
-    perror("No puede abrirse la FIFO servidor-cliente");
+	signal (SIGPIPE, SIG_IGN);
 
-fd_comandos = open("/tmp/fifo_cliente_servidor", O_RDONLY);
-if (fd_comandos < 0)
-    perror("No puede abrirse la FIFO cliente-servidor");
+	char ip[]= "127.0.0.1";
+	int puerto = 12000;
+	conexiones.reserve(20);
+	servidor.InitServer(ip,puerto);
 
-pthread_create(&thid1, NULL, hilo_comandos, this);
+	pthread_create(&this_conexiones, NULL, hilo_conexiones, this);
 }

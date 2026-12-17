@@ -25,11 +25,8 @@ CMundoCliente::CMundoCliente()
 
 CMundoCliente::~CMundoCliente()
 {
-close(fd_servidor);
-close(fd_comandos);
-unlink("/tmp/fifo_cliente_servidor");
-//cierra el fd del bot
-munmap (pdatos,sizeof(DatosMemCompartida));
+s_comunicacion.Close();
+munmap(pdatos, sizeof(DatosMemCompartida));
 unlink("/tmp/datosBot");
 }
 
@@ -127,7 +124,7 @@ void CMundoCliente::OnTimer(int value)
 	
 //recepción de coordenadas del servidor
 	char cad[200];
-	int n = read(fd_servidor, cad, sizeof(cad));
+	int n = s_comunicacion.Receive(cad,sizeof(cad));
 	if (n <= 0)          // el servidor se ha cerrado
 		exit(0);
 
@@ -150,7 +147,7 @@ void CMundoCliente::OnKeyboardDown(unsigned char key, int x, int y)
 {
 	char cad[100];
 	sprintf(cad, "%c", key);
-	write(fd_comandos, cad, sizeof(cad));
+	s_comunicacion.Send(cad, sizeof(cad));
 }
 
 void CMundoCliente::Init()
@@ -193,18 +190,19 @@ void CMundoCliente::Init()
 	pdatos = static_cast<DatosMemCompartida*>(proyeccion);                         // iv. asignar
 	pdatos->accion = 0;
 
-//creación de la FIFO cliente -> servidor
-	unlink("/tmp/fifo_cliente_servidor");
-	if (mkfifo("/tmp/fifo_cliente_servidor", 0666) < 0)
-		perror("mkfifo cliente-servidor");
+	//pedir el nombre por teclado
+	char nombre[100];
+	printf("Introduce tu nombre: ");
+	scanf("%99s", nombre);
 
-//apertura de la FIFO de coordenadas servidor -> cliente en lectura
-	fd_servidor = open("/tmp/fifo_servidor_cliente", O_RDONLY);
-	if (fd_servidor < 0)
-		perror("No puede abrirse la FIFO servidor-cliente (¿está el servidor lanzado?)");
+//conexión con el servidor
+	char ip[] = "127.0.0.1";
+	int puerto = 12000;
+	if (s_comunicacion.Connect(ip, puerto) < 0) {
+		printf("No se pudo conectar con el servidor %s:%d\n", ip, puerto);
+		exit(1);
+	}
 
-//apertura de la FIFO de comandos en escritura
-	fd_comandos = open("/tmp/fifo_cliente_servidor", O_WRONLY);
-	if (fd_comandos < 0)
-		perror("No puede abrirse la FIFO cliente-servidor");
+//envío del nombre
+	s_comunicacion.Send(nombre, sizeof(nombre));
 	}
